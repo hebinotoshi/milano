@@ -155,26 +155,90 @@ const all = M.slice(0, -1).flatMap(m => m.c.map(c => ({ c, m })));
 const S = { v: 'home', m: null, q: [], i: 0, n: 0, pick: null, done: {} };
 const $ = s => document.querySelector(s), app = $('#app');
 const sh = a => a.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-const speak = t => {
-  try {
-    const u = new SpeechSynthesisUtterance(t.replace(/…/g, ''));
-    u.lang = 'it-IT';
-    u.rate = .85;
-    speechSynthesis.cancel();
-    speechSynthesis.speak(u);
-  } catch (e) {}
+
+// --- Speech & Italian Voice Selection ---
+let itVoice = null;
+let voicesLoaded = false;
+
+function findItalianVoice() {
+  if (!('speechSynthesis' in window)) return null;
+  const voices = speechSynthesis.getVoices();
+  if (voices.length) voicesLoaded = true;
+  // Prefer exact it-IT match, then any Italian variant
+  const exact = voices.find(v => v.lang.toLowerCase() === 'it-it');
+  const anyIt = voices.find(v => v.lang.toLowerCase().startsWith('it'));
+  itVoice = exact || anyIt || null;
+  return itVoice;
+}
+
+if ('speechSynthesis' in window) {
+  findItalianVoice();
+  speechSynthesis.onvoiceschanged = () => {
+    findItalianVoice();
+    if (S.v === 'learn') render();
+  };
+}
+
+function normalizeForSpeech(t) {
+  return t.replace(/…/g, '').replace(/\s*\/\s*/g, ', ').trim();
+}
+
+function showAudioNotice(msg) {
+  let el = $('#audio-notice');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'audio-notice';
+    el.className = 'tip';
+    el.style.fontSize = '14px';
+    app.prepend(el);
+  }
+  el.textContent = msg;
+}
+
+// Optional local audio fallback: place MP3s in audio/<module-id>/<index>.mp3
+const speak = (t, modId, idx) => {
+  const cleanText = normalizeForSpeech(t);
+
+  const playTTS = () => {
+    if (!('speechSynthesis' in window)) {
+      showAudioNotice('⚠️ Speech synthesis is not supported in this browser.');
+      return;
+    }
+    const voice = findItalianVoice();
+    if (!voice) {
+      showAudioNotice('⚠️ No Italian (it-IT) voice installed on this device. Install an Italian voice in your OS/browser settings for accurate pronunciation.');
+      return;
+    }
+    try {
+      const u = new SpeechSynthesisUtterance(cleanText);
+      u.voice = voice;
+      u.lang = voice.lang;
+      u.rate = .85;
+      speechSynthesis.cancel();
+      speechSynthesis.speak(u);
+    } catch (e) {}
+  };
+
+  if (modId != null && idx != null) {
+    const audio = new Audio(`audio/${modId}/${idx}.mp3`);
+    audio.play().catch(playTTS);
+  } else {
+    playTTS();
+  }
 };
+
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
 function build(m) {
-  const pool = m.id === 'final' ? sh(all).slice(0, 10) : sh(m.c.map(c => ({ c, m }))).slice(0, 6);
+  const pool = m.id === 'final' ? sh(all).slice(0, 10) : sh(m.c.map((c, idx) => ({ c, m, idx }))).slice(0, 6);
   return pool.map((p, k) => {
     const c = p.c, own = p.m.c, mode = p.m.mode || (k % 2 ? 'b' : 'a');
     const o = x => mode === 'ka' ? x[1] : mode === 'a' ? x[2] : x[0];
     const dis = sh(own.filter(x => x !== c && o(x) !== o(c))).slice(0, 3);
     const opts = sh([c, ...dis]).map(x => ({ t: o(x), ok: x === c }));
     const pr = mode === 'ka' ? ['How do you read this?', c[0]] : mode === 'a' ? ['What does this mean?', c[0]] : ['How do you say this in Italian?', c[2] + ' / ' + c[3]];
-    return { l: pr[0], p: pr[1], opts, c, say: c[0] };
+    const idx = p.idx != null ? p.idx : own.indexOf(c);
+    return { l: pr[0], p: pr[1], opts, c, say: c[0], modId: p.m.id, idx };
   });
 }
 
@@ -219,10 +283,17 @@ function home() {
 
 function learn() {
   const m = S.m;
-  app.innerHTML = `<span class="chip">${m.min} min</span><span class="chip">${m.c.length} phrases</span><div class="tip">💡 ${m.tip}</div>` +
+  const noVoiceBanner = voicesLoaded && !itVoice
+    ? `<div class="tip" style="font-size:14px">⚠️ No Italian (it-IT) voice found on this device. Install an Italian voice in your OS/browser settings so pronunciation isn't skipped or read in English.</div>`
+    : '';
+  app.innerHTML = noVoiceBanner +
+    `<span class="chip">${m.min} min</span><span class="chip">${m.c.length} phrases</span><div class="tip">💡 ${m.tip}</div>` +
     m.c.map((c, k) => `<div class="card ph"><div><div class="it">${esc(c[0])}</div><div class="ka">${c[1]}</div><div>${esc(c[2])}</div><div class="ka">${c[3]}</div></div><button class="ic" data-k="${k}" aria-label="Listen">🔊</button></div>`).join('') +
     `<div class="row"><span></span><button class="btn" id="go">Start quiz</button></div>`;
-  app.querySelectorAll('.ic').forEach(e => e.onclick = () => speak(m.c[e.dataset.k][0]));
+  app.querySelectorAll('.ic').forEach(e => e.onclick = () => {
+    const k = +e.dataset.k;
+    speak(m.c[k][0], m.id, k);
+  });
   $('#go').onclick = () => start(m);
 }
 
@@ -232,11 +303,11 @@ function quiz() {
   <p class="sub">${q.l}</p><div class="q">${esc(q.p)}</div>${q.l.startsWith('How do you say') ? '' : '<button class="ic" id="sp" aria-label="Listen" style="margin:4px 0 16px">🔊</button>'}` +
     q.opts.map((o, k) => `<button class="opt ${P != null ? (o.ok ? 'ok' : k === P ? 'no' : '') : ''}" data-k="${k}" ${P != null ? 'disabled' : ''}>${esc(o.t)}</button>`).join('') +
     (P != null ? `<div class="row"><span>${q.opts[P].ok ? '✓ Corretto!' : '✗ Answer: ' + esc(q.opts.find(o => o.ok).t)}</span><button class="btn" id="nx">${S.i + 1 < S.q.length ? 'Next' : 'Finish'}</button></div>` : '');
-  const sp = $('#sp'); if (sp) sp.onclick = () => speak(q.say);
+  const sp = $('#sp'); if (sp) sp.onclick = () => speak(q.say, q.modId, q.idx);
   app.querySelectorAll('.opt').forEach(e => e.onclick = () => {
     S.pick = +e.dataset.k;
     if (q.opts[S.pick].ok) S.n++;
-    speak(q.say);
+    speak(q.say, q.modId, q.idx);
     quiz();
   });
   const nx = $('#nx');
