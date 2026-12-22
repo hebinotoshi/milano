@@ -283,12 +283,10 @@ function home() {
 
 function learn() {
   const m = S.m;
-  const noVoiceBanner = voicesLoaded && !itVoice
-    ? `<div class="tip" style="font-size:14px">⚠️ No Italian (it-IT) voice found on this device. Install an Italian voice in your OS/browser settings so pronunciation isn't skipped or read in English.</div>`
-    : '';
+  const noVoiceBanner = '';
   app.innerHTML = noVoiceBanner +
     `<span class="chip">${m.min} min</span><span class="chip">${m.c.length} phrases</span><div class="tip">💡 ${m.tip}</div>` +
-    m.c.map((c, k) => `<div class="card ph"><div><div class="it">${esc(c[0])}</div><div class="ka">${c[1]}</div><div>${esc(c[2])}</div><div class="ka">${c[3]}</div></div><button class="ic" data-k="${k}" aria-label="Listen">🔊</button></div>`).join('') +
+    m.c.map((c, k) => `<div class="card ph"><div><div class="it">${esc(c[0])}</div><div class="ka">${c[1]}</div><div>${esc(c[2])}</div><div class="ka">${c[3]}</div></div><button class="ic" data-k="${k}" aria-label="Listen" hidden>🔊</button></div>`).join('') +
     `<div class="row"><span></span><button class="btn" id="go">Start quiz</button></div>`;
   app.querySelectorAll('.ic').forEach(e => e.onclick = () => {
     const k = +e.dataset.k;
@@ -300,14 +298,13 @@ function learn() {
 function quiz() {
   const q = S.q[S.i], P = S.pick;
   app.innerHTML = `<div class="bar"><i style="width:${S.i / S.q.length * 100}%"></i></div><span class="chip">Question ${S.i + 1} of ${S.q.length}</span>
-  <p class="sub">${q.l}</p><div class="q">${esc(q.p)}</div>${q.l.startsWith('How do you say') ? '' : '<button class="ic" id="sp" aria-label="Listen" style="margin:4px 0 16px">🔊</button>'}` +
+  <p class="sub">${q.l}</p><div class="q">${esc(q.p)}</div>${q.l.startsWith('How do you say') ? '' : '<button class="ic" id="sp" aria-label="Listen" style="margin:4px 0 16px" hidden>🔊</button>'}` +
     q.opts.map((o, k) => `<button class="opt ${P != null ? (o.ok ? 'ok' : k === P ? 'no' : '') : ''}" data-k="${k}" ${P != null ? 'disabled' : ''}>${esc(o.t)}</button>`).join('') +
     (P != null ? `<div class="row"><span>${q.opts[P].ok ? '✓ Corretto!' : '✗ Answer: ' + esc(q.opts.find(o => o.ok).t)}</span><button class="btn" id="nx">${S.i + 1 < S.q.length ? 'Next' : 'Finish'}</button></div>` : '');
   const sp = $('#sp'); if (sp) sp.onclick = () => speak(q.say, q.modId, q.idx);
   app.querySelectorAll('.opt').forEach(e => e.onclick = () => {
     S.pick = +e.dataset.k;
     if (q.opts[S.pick].ok) S.n++;
-    speak(q.say, q.modId, q.idx);
     quiz();
   });
   const nx = $('#nx');
